@@ -1,0 +1,22 @@
+test_k01_order_not_enforced (__main__.V3Test.test_k01_order_not_enforced) ... ok
+test_k02_same_slot_twice (__main__.V3Test.test_k02_same_slot_twice) ... ok
+test_t01_login (__main__.V3Test.test_t01_login) ... ok
+test_t02_absence_weekday_mismatch (__main__.V3Test.test_t02_absence_weekday_mismatch) ... ok
+test_t03_register_absence (__main__.V3Test.test_t03_register_absence) ... ok
+test_t04_require_lesson_record (__main__.V3Test.test_t04_require_lesson_record) ... ok
+test_t05_date_rules (__main__.V3Test.test_t05_date_rules) ... ok
+test_t06_invalid_slot (__main__.V3Test.test_t06_invalid_slot) ... ok
+test_t07_full_slot (__main__.V3Test.test_t07_full_slot) ... ok
+test_t08_book_success (__main__.V3Test.test_t08_book_success) ... ok
+test_t09_double_booking (__main__.V3Test.test_t09_double_booking) ... ok
+test_t10_cancel_booking (__main__.V3Test.test_t10_cancel_booking) ... ok
+test_t11_attendance (__main__.V3Test.test_t11_attendance) ... ok
+test_t12_no_show (__main__.V3Test.test_t12_no_show) ... ok
+test_t13_cancel_absence (__main__.V3Test.test_t13_cancel_absence) ... ok
+test_t14_teacher_record_links_absence (__main__.V3Test.test_t14_teacher_record_links_absence) ... ok
+test_t15_teacher_courses (__main__.V3Test.test_t15_teacher_courses) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.329s
+
+OK
