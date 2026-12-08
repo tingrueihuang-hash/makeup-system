@@ -19,7 +19,7 @@ python main.py
 | data_manager.py | 所有 CSV 的讀寫、建立資料檔、舊格式轉換 |
 | data/ | 6 個資料檔：users、students、courses、lessons、absences、bookings |
 | 修改說明.txt | v3 版的修改紀錄 |
-| tests/ | 測試程式（17 個測試案例）、測試結果與執行紀錄 |
+| tests/ | 測試程式（17 個測試案例）與測試結果 |
 
 ## 測試
 ```bash
