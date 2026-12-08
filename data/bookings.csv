@@ -1,0 +1,2 @@
+﻿booking_id,student_id,absence_id,makeup_date,makeup_time,status
+001,S004,001,2026-12-08,18:00,booked
