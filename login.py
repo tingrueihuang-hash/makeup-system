@@ -1,7 +1,13 @@
+
 import getpass
 import warnings
 
 import data_manager
+import security
+
+
+# 連續輸入錯誤幾次後返回主選單
+MAX_LOGIN_ATTEMPTS = 5
 
 
 # ==========================================
@@ -35,7 +41,7 @@ def authenticate(username, password):
 
         if (
             user.get("user_id") == username
-            and user.get("password") == password
+            and security.verify_password(password, user.get("password", ""))
         ):
 
             role = user.get("role", "").strip().lower()
@@ -59,6 +65,8 @@ def login():
 
     print("\n========== 補習班預約補課管理系統 ==========")
     print("（帳號輸入 0 可返回主選單）")
+
+    failed = 0
 
     while True:
 
@@ -88,8 +96,15 @@ def login():
 
             return user
 
+        failed += 1
+
         print("\n帳號或密碼錯誤，或帳號身分不正確。")
-        print("請重新輸入。\n")
+
+        if failed >= MAX_LOGIN_ATTEMPTS:
+            print(f"已連續錯誤 {MAX_LOGIN_ATTEMPTS} 次，返回主選單。")
+            return None
+
+        print(f"請重新輸入。（剩餘 {MAX_LOGIN_ATTEMPTS - failed} 次）\n")
 
 
 # ==========================================
@@ -98,30 +113,10 @@ def login():
 
 def generate_user_id(role):
 
-    users = data_manager.read_data("users.csv")
+    # 統一格式：管理員 A001、教師 T001
+    prefix = data_manager.USER_PREFIX.get(role, "T")
 
-    if role == "admin":
-        prefix = "A"
-    else:
-        prefix = "T"
-
-    max_number = 0
-
-    for user in users:
-
-        user_id = str(user.get("user_id", ""))
-
-        if user_id.startswith(prefix):
-
-            number = user_id[1:]
-
-            if number.isdigit():
-                max_number = max(
-                    max_number,
-                    int(number)
-                )
-
-    return f"{prefix}{max_number + 1:03d}"
+    return data_manager.next_id("users.csv", "user_id", prefix)
 
 
 # ==========================================
@@ -156,7 +151,7 @@ def add_user():
 
     record = {
         "user_id": user_id,
-        "password": password,
+        "password": security.hash_password(password),
         "role": role
     }
 
@@ -230,7 +225,7 @@ def change_password(current_user):
 
     old_password = input_password("請輸入原密碼：")
 
-    if old_password != target_user.get("password"):
+    if not security.verify_password(old_password, target_user.get("password", "")):
         print("原密碼錯誤！")
         return
 
@@ -250,7 +245,7 @@ def change_password(current_user):
         "users.csv",
         "user_id",
         user_id,
-        {"password": new_password}
+        {"password": security.hash_password(new_password)}
     )
 
     if success:
@@ -299,7 +294,7 @@ def reset_user_password():
         "users.csv",
         "user_id",
         user_id,
-        {"password": new_password}
+        {"password": security.hash_password(new_password)}
     )
 
     if success:
@@ -385,3 +380,4 @@ if __name__ == "__main__":
 
             else:
                 print("選項錯誤！")
+

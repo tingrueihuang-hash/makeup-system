@@ -1,6 +1,9 @@
 
 import data_manager
 import booking
+import course as course_admin
+import report
+import settings
 
 from datetime import date
 
@@ -41,6 +44,31 @@ def check_admin(current_user):
 # 三、學生資料管理
 # ==========================================
 
+def course_names(courses):
+
+    if not courses:
+        return "（尚未選課）"
+
+    return "、".join(
+        f"{course_admin.course_label(item)}"
+        for item in courses
+    )
+
+
+def find_same_student(name, class_name, exclude_id=""):
+
+    for student in data_manager.read_data("students.csv"):
+
+        if (
+            student.get("student_id") != exclude_id
+            and student.get("name") == name
+            and student.get("class_name") == class_name
+        ):
+            return student
+
+    return None
+
+
 def add_student():
 
     print("\n========== 新增學生 ==========")
@@ -51,32 +79,24 @@ def add_student():
         print("學生姓名不可空白！")
         return
 
-    class_name = input("學生班級：").strip()
+    class_name = input("主要班級（例如 國一A班）：").strip()
 
     if not class_name:
         print("學生班級不可空白！")
         return
 
-    students = data_manager.read_data("students.csv")
+    same = find_same_student(name, class_name)
 
-    # 檢查同名同班學生
-    for student in students:
+    if same:
+        print("這位學生已經存在！")
+        print("學生編號：", same.get("student_id"))
+        return
 
-        if (
-            student.get("name") == name
-            and student.get("class_name") == class_name
-        ):
-
-            print("這位學生已經存在！")
-            print("學生編號：", student.get("student_id"))
-            return
-
-    number = data_manager.next_id(
+    student_id = data_manager.next_id(
         "students.csv",
-        "student_id"
+        "student_id",
+        "S"
     )
-
-    student_id = "S" + number
 
     record = {
         "student_id": student_id,
@@ -92,6 +112,33 @@ def add_student():
     print("\n學生新增成功！")
     print("學生編號：", student_id)
 
+    # 自動加入主要班級的課程
+    class_courses = [
+        item for item in course_admin.get_courses(active_only=True)
+        if item.get("class_name") == class_name
+    ]
+
+    if class_courses:
+
+        print(f"\n{class_name} 目前的課程：{course_names(class_courses)}")
+
+        confirm = input("要加入以上全部課程嗎？（Y/N）：").strip().upper()
+
+        if confirm == "Y":
+
+            enrollments = data_manager.read_data("enrollments.csv")
+
+            for item in class_courses:
+                enrollments.append({
+                    "student_id": student_id,
+                    "course_id": item.get("course_id")
+                })
+
+            data_manager.write_data("enrollments.csv", enrollments)
+            print(f"已加入 {len(class_courses)} 門課程。")
+
+    print("如需加入其他班級的課程，請使用「管理學生選課」。")
+
 
 def show_students():
 
@@ -105,11 +152,14 @@ def show_students():
 
     for student in students:
 
+        courses = course_admin.get_student_courses(student.get("student_id"))
+
         print(
             f"學生編號：{student.get('student_id')} | "
             f"姓名：{student.get('name')} | "
-            f"班級：{student.get('class_name')}"
+            f"主要班級：{student.get('class_name')}"
         )
+        print(f"    選修課程：{course_names(courses)}")
 
 
 def choose_student():
@@ -121,7 +171,6 @@ def choose_student():
         student for student in students
         if str(student.get("student_id", "")).strip()
         and str(student.get("name", "")).strip()
-        and str(student.get("class_name", "")).strip()
     ]
 
     if not students:
@@ -130,97 +179,218 @@ def choose_student():
 
     print("\n========== 選擇學生 ==========")
 
-    for index, student in enumerate(students, start=1):
-
-        print(
-            f"{index}. "
+    return course_admin.choose_from_list(
+        students,
+        lambda student: (
             f"{student.get('name')} "
             f"({student.get('class_name')}) "
             f"| {student.get('student_id')}"
-        )
+        ),
+        "請選擇學生："
+    )
 
-    print("0. 返回")
 
-    choice = input("請選擇學生：").strip()
+def edit_student():
 
-    if choice == "0":
-        return None
+    print("\n========== 修改學生資料 ==========")
 
-    if not choice.isdigit():
-        print("請輸入正確的數字！")
-        return None
+    student = choose_student()
 
-    index = int(choice) - 1
+    if student is None:
+        return
 
-    if index < 0 or index >= len(students):
-        print("選擇錯誤！")
-        return None
+    print("直接按 Enter 可保留原本內容。")
 
-    return students[index]
+    name = input(f"學生姓名（目前 {student.get('name')}）：").strip() or student.get("name")
+    class_name = input(f"主要班級（目前 {student.get('class_name')}）：").strip() or student.get("class_name")
+
+    same = find_same_student(name, class_name, student.get("student_id"))
+
+    if same:
+        print("已有同名同班的學生：", same.get("student_id"))
+        return
+
+    data_manager.update_record(
+        "students.csv",
+        "student_id",
+        student.get("student_id"),
+        {"name": name, "class_name": class_name}
+    )
+
+    print("學生資料修改成功！")
+
+    if class_name != student.get("class_name"):
+        print("※ 主要班級已變更，選修課程不會自動調整，請到「管理學生選課」確認。")
+
+
+def manage_student_courses():
+
+    print("\n========== 管理學生選課 ==========")
+
+    student = choose_student()
+
+    if student is None:
+        return
+
+    student_id = student.get("student_id")
+
+    while True:
+
+        enrolled = course_admin.get_student_courses(student_id)
+
+        print(f"\n{student.get('name')} 目前選修：")
+
+        if enrolled:
+            for item in enrolled:
+                print("  -", course_admin.course_detail(item))
+        else:
+            print("  （尚未選課）")
+
+        print("\n1. 加入課程（可選其他班級的課）")
+        print("2. 退出課程")
+        print("0. 返回")
+
+        choice = input("請選擇：").strip()
+
+        if choice == "1":
+
+            enrolled_ids = {item.get("course_id") for item in enrolled}
+
+            options = [
+                item for item in course_admin.get_courses(active_only=True)
+                if item.get("course_id") not in enrolled_ids
+            ]
+
+            if not options:
+                print("沒有可以加入的課程。")
+                continue
+
+            selected = course_admin.choose_from_list(
+                options, course_admin.course_detail, "請選擇要加入的課程："
+            )
+
+            if selected:
+
+                data_manager.add_record("enrollments.csv", {
+                    "student_id": student_id,
+                    "course_id": selected.get("course_id")
+                })
+
+                print("已加入：", course_admin.course_label(selected))
+
+        elif choice == "2":
+
+            selected = course_admin.choose_from_list(
+                enrolled, course_admin.course_detail, "請選擇要退出的課程："
+            )
+
+            if selected is None:
+                continue
+
+            unfinished = [
+                item for item in data_manager.read_data("absences.csv")
+                if item.get("student_id") == student_id
+                and item.get("course_id") == selected.get("course_id")
+                and item.get("status") in ["pending", "booked"]
+            ]
+
+            if unfinished:
+                print(f"※ 這門課還有 {len(unfinished)} 筆未完成的請假，退出後仍會保留，可繼續預約補課。")
+
+            confirm = input("確定退出這門課嗎？（Y/N）：").strip().upper()
+
+            if confirm != "Y":
+                continue
+
+            rows = [
+                row for row in data_manager.read_data("enrollments.csv")
+                if not (
+                    row.get("student_id") == student_id
+                    and row.get("course_id") == selected.get("course_id")
+                )
+            ]
+
+            data_manager.write_data("enrollments.csv", rows)
+            print("已退出：", course_admin.course_label(selected))
+
+        elif choice == "0":
+            break
+
+        else:
+            print("選項錯誤！")
+
+
+def delete_student():
+
+    print("\n========== 刪除學生 ==========")
+
+    student = choose_student()
+
+    if student is None:
+        return
+
+    student_id = student.get("student_id")
+
+    has_records = (
+        data_manager.find_records("absences.csv", {"student_id": student_id})
+        or data_manager.find_records("bookings.csv", {"student_id": student_id})
+    )
+
+    if has_records:
+        print("這位學生已有請假或補課紀錄，為了保留歷史資料，不能刪除。")
+        print("如果學生已離開補習班，可在「管理學生選課」中退出所有課程。")
+        return
+
+    confirm = input(
+        f"確定刪除 {student.get('name')}（{student_id}）嗎？此動作無法復原。（Y/N）："
+    ).strip().upper()
+
+    if confirm != "Y":
+        print("已取消操作。")
+        return
+
+    data_manager.delete_record("students.csv", "student_id", student_id)
+
+    rows = [
+        row for row in data_manager.read_data("enrollments.csv")
+        if row.get("student_id") != student_id
+    ]
+
+    data_manager.write_data("enrollments.csv", rows)
+
+    print("學生資料已刪除。")
 
 
 # ==========================================
-# 四、選擇課程
+# 四、選擇課程（只列出學生有選修、且開課中的課程）
 # ==========================================
 
 def choose_course(student):
 
-    # 取得學生班級，只顯示相同班級的課程
-    student_class = str(
-        student.get("class_name", "")
-    ).strip()
-
-    if not student_class:
-        print("找不到學生班級資料，無法選擇課程。")
-        return None
-
-    all_courses = data_manager.read_data("courses.csv")
-
-    # 排除空白列、不完整課程，以及其他班級的課程
-    courses = [
-        course for course in all_courses
-        if str(course.get("course_id", "")).strip()
-        and str(course.get("subject", "")).strip()
-        and str(course.get("class_name", "")).strip() == student_class
-    ]
+    courses = course_admin.get_student_courses(
+        student.get("student_id"),
+        active_only=True
+    )
 
     if not courses:
-        print(f"\n{student_class}目前沒有可選擇的課程。")
-        print("請確認 courses.csv 中的班級名稱是否與學生資料完全相同。")
+        print(f"\n{student.get('name')} 目前沒有選修任何開課中的課程。")
+        print("請先到「學生資料管理 → 管理學生選課」加入課程。")
         return None
 
-    print(f"\n========== 選擇課程（{student_class}）==========")
+    print(f"\n========== 選擇課程（{student.get('name')}）==========")
 
-    for index, course in enumerate(courses, start=1):
-
-        print(
-            f"{index}. "
-            f"{course.get('class_name', '').strip()} "
-            f"{course.get('subject', '').strip()} "
-            f"| {course.get('weekday', '').strip()} "
-            f"| 教師：{course.get('teacher_id', '').strip()}"
-        )
-
-    print("0. 返回")
-
-    choice = input("請選擇課程：").strip()
-
-    if choice == "0":
-        return None
-
-    if not choice.isdigit():
-        print("請輸入正確的數字！")
-        return None
-
-    index = int(choice) - 1
-
-    if index < 0 or index >= len(courses):
-        print("選擇錯誤！")
-        return None
-
-    return courses[index]
+    return course_admin.choose_from_list(
+        courses,
+        lambda item: (
+            f"{course_admin.course_label(item)} "
+            f"| {item.get('weekday', '')} {item.get('start_time', '')} "
+            f"| 教師：{item.get('teacher_id', '')}"
+        ),
+        "請選擇課程："
+    )
 
 
+# ==========================================
 # 五、確認請假日期是否符合課程星期
 # ==========================================
 
@@ -317,7 +487,8 @@ def register_absence():
 
     absence_id = data_manager.next_id(
         "absences.csv",
-        "absence_id"
+        "absence_id",
+        "AB"
     )
 
     new_absence = {
@@ -851,9 +1022,12 @@ def student_menu():
 
     while True:
 
-        print("\n========== 學生管理 ==========")
+        print("\n========== 學生資料管理 ==========")
         print("1. 新增學生")
         print("2. 查詢學生")
+        print("3. 修改學生資料")
+        print("4. 管理學生選課")
+        print("5. 刪除學生")
         print("0. 返回")
 
         choice = input("請選擇功能：").strip()
@@ -863,6 +1037,15 @@ def student_menu():
 
         elif choice == "2":
             show_students()
+
+        elif choice == "3":
+            edit_student()
+
+        elif choice == "4":
+            manage_student_courses()
+
+        elif choice == "5":
+            delete_student()
 
         elif choice == "0":
             break
@@ -887,14 +1070,17 @@ def administration_menu(current_user):
         print("登入帳號：", current_user.get("user_id"))
 
         print("\n1. 學生資料管理")
-        print("2. 學生請假登記")
-        print("3. 取消學生請假")
-        print("4. 查詢待補課清單")
-        print("5. 補課預約管理")
-        print("6. 補課點名（到場／未到）")
-        print("7. 查詢所有請假紀錄")
-        print("8. 查詢補課歷史紀錄")
-        print("9. 帳號管理")
+        print("2. 課程管理")
+        print("3. 學生請假登記")
+        print("4. 取消學生請假")
+        print("5. 查詢待補課清單")
+        print("6. 補課預約管理")
+        print("7. 補課點名（到場／未到）")
+        print("8. 查詢所有請假紀錄")
+        print("9. 查詢補課歷史紀錄")
+        print("10. 統計報表")
+        print("11. 系統設定（補課時段、人數上限）")
+        print("12. 帳號管理")
         print("0. 登出")
 
         choice = input("請選擇功能：").strip()
@@ -905,33 +1091,45 @@ def administration_menu(current_user):
 
         elif choice == "2":
 
-            register_absence()
+            course_admin.course_menu()
 
         elif choice == "3":
 
-            cancel_absence()
+            register_absence()
 
         elif choice == "4":
 
-            show_pending_makeups()
+            cancel_absence()
 
         elif choice == "5":
 
-            booking.booking_menu(current_user)
+            show_pending_makeups()
 
         elif choice == "6":
 
-            mark_attendance()
+            booking.booking_menu(current_user)
 
         elif choice == "7":
 
-            show_all_absences()
+            mark_attendance()
 
         elif choice == "8":
 
-            show_makeup_history()
+            show_all_absences()
 
         elif choice == "9":
+
+            show_makeup_history()
+
+        elif choice == "10":
+
+            report.report_menu()
+
+        elif choice == "11":
+
+            settings.settings_menu()
+
+        elif choice == "12":
 
             import login
             login.manage_accounts(current_user)
@@ -960,3 +1158,4 @@ if __name__ == "__main__":
         "user_id": "ADMIN",
         "role": "admin"
     })
+

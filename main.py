@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import data_manager
+import settings
 import login
 import teacher
 import administration
@@ -8,6 +9,7 @@ import administration
 
 def main():
     data_manager.ensure_data_files()
+    settings.ensure_settings_file()
 
     print("=" * 45)
     print("補習班預約補課管理系統")
@@ -55,3 +57,4 @@ if __name__ == "__main__":
 
     except (KeyboardInterrupt, EOFError):
         print("\n\n已中斷操作，系統結束。")
+

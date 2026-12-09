@@ -6,22 +6,10 @@ from datetime import date, timedelta
 
 # ==========================================
 # 一、補課時段設定
+# 時段、人數上限、可預約範圍改由「系統設定」管理（data/settings.json）
 # ==========================================
 
-WEEKDAY_SLOTS = ["18:00"]
-
-WEEKEND_SLOTS = [
-    "09:00",
-    "14:00",
-    "18:00"
-]
-
-MAX_CAPACITY = 10
-
-# 新功能：是否要求教師先登記授課內容，才能預約補課
-# 改成 False 即可取消這個限制
-REQUIRE_LESSON_RECORD = True
-
+import settings
 
 # 星期中文名稱（修正：原本使用 %A 會顯示英文星期）
 WEEKDAY_NAMES = {
@@ -67,7 +55,7 @@ def add_months(original_date, months):
 def get_available_dates():
 
     today = date.today()
-    end_date = add_months(today, 2)
+    end_date = add_months(today, settings.get_booking_months())
 
     dates = []
 
@@ -90,37 +78,31 @@ def get_available_dates():
 
 def get_available_slots(makeup_date):
 
-    target_date = date.fromisoformat(makeup_date)
-
-    weekday = target_date.weekday()
-
-    if weekday <= 4:
-        return WEEKDAY_SLOTS.copy()
-
-    return WEEKEND_SLOTS.copy()
+    return settings.get_slots(makeup_date)
 
 
 # ==========================================
 # 四、計算指定時段已預約人數
 # ==========================================
 
+def count_bookings():
+
+    # 一次算出所有（日期, 時段）的已預約人數，避免重複計算
+    counts = {}
+
+    for booking in data_manager.read_data("bookings.csv"):
+
+        if booking.get("status") in ["booked", "attended"]:
+
+            key = (booking.get("makeup_date"), booking.get("makeup_time"))
+            counts[key] = counts.get(key, 0) + 1
+
+    return counts
+
+
 def get_booked_count(makeup_date, makeup_time):
 
-    bookings = data_manager.read_data("bookings.csv")
-
-    count = 0
-
-    for booking in bookings:
-
-        if (
-            booking.get("makeup_date") == makeup_date
-            and booking.get("makeup_time") == makeup_time
-            and booking.get("status") in ["booked", "attended"]
-        ):
-
-            count += 1
-
-    return count
+    return count_bookings().get((makeup_date, makeup_time), 0)
 
 
 # ==========================================
@@ -134,33 +116,32 @@ def get_remaining_capacity(makeup_date, makeup_time):
         makeup_time
     )
 
-    return max(0, MAX_CAPACITY - booked_count)
+    return max(0, settings.get_capacity(makeup_date) - booked_count)
 
 
 # ==========================================
 # 六、取得某一天所有時段的名額
 # ==========================================
 
-def get_daily_capacity(makeup_date):
+def get_daily_capacity(makeup_date, counts=None):
 
-    slots = get_available_slots(makeup_date)
+    if counts is None:
+        counts = count_bookings()
+
+    capacity = settings.get_capacity(makeup_date)
 
     results = []
 
-    for slot in slots:
+    for slot in get_available_slots(makeup_date):
 
-        booked = get_booked_count(
-            makeup_date,
-            slot
-        )
-
-        remaining = max(0, MAX_CAPACITY - booked)
+        booked = counts.get((makeup_date, slot), 0)
 
         results.append({
             "date": makeup_date,
             "time": slot,
             "booked": booked,
-            "remaining": remaining
+            "capacity": capacity,
+            "remaining": max(0, capacity - booked)
         })
 
     return results
@@ -186,27 +167,68 @@ def show_daily_capacity(makeup_date):
 
 
 # ==========================================
-# 八、顯示未來兩個月名額總表
+# 八、顯示名額總表（每頁兩週，一天一行）
 # ==========================================
+
+PAGE_DAYS = 14
+
 
 def show_all_capacity():
 
     dates = get_available_dates()
+    counts = count_bookings()
 
-    print("\n========== 未來兩個月補課名額 ==========")
+    special_dates = settings.load_settings().get("special_dates", {})
 
-    for makeup_date in dates:
+    page = 0
+    total_pages = (len(dates) + PAGE_DAYS - 1) // PAGE_DAYS
 
-        weekday = get_weekday_name(makeup_date)
+    while True:
 
-        print(f"\n{makeup_date}（{weekday}）")
+        page_dates = dates[page * PAGE_DAYS:(page + 1) * PAGE_DAYS]
 
-        for item in get_daily_capacity(makeup_date):
+        print(
+            f"\n========== 補課名額總表"
+            f"（第 {page + 1}／{total_pages} 頁）=========="
+        )
+        print("格式：時段 剩餘／上限")
+
+        for makeup_date in page_dates:
+
+            daily = get_daily_capacity(makeup_date, counts)
+
+            if daily:
+                text = "　".join(
+                    f"{item['time']} {item['remaining']}／{item['capacity']}"
+                    for item in daily
+                )
+            else:
+                text = "不開放補課"
+
+            note = special_dates.get(makeup_date, {}).get("note", "")
 
             print(
-                f"  {item['time']} "
-                f"| 剩餘 {item['remaining']} / {MAX_CAPACITY} 人"
+                f"{makeup_date[5:]}（{get_weekday_name(makeup_date)[-1]}）"
+                f"　{text}"
+                f"{'　※' + note if note else ''}"
             )
+
+        print("\nEnter：下一頁　P：上一頁　0：返回")
+
+        action = input("請選擇：").strip().upper()
+
+        if action == "0":
+            break
+
+        if action == "P":
+            page = max(0, page - 1)
+
+        elif page + 1 < total_pages:
+            page += 1
+
+        else:
+            print("已經是最後一頁。")
+            break
 
 
 # ==========================================
@@ -412,7 +434,7 @@ def choose_makeup_date(after_date=None):
 
     print("\n========== 選擇補課日期 ==========")
 
-    print("可選擇今天起未來兩個月內的日期。")
+    print(f"可選擇今天起未來 {settings.get_booking_months()} 個月內的日期。")
 
     # 新功能：補課日期必須晚於請假日期
     if after_date:
@@ -427,9 +449,11 @@ def choose_makeup_date(after_date=None):
     # 只顯示至少有一個剩餘名額的日期
     available_dates = []
 
+    counts = count_bookings()
+
     for makeup_date in dates:
 
-        daily_capacity = get_daily_capacity(makeup_date)
+        daily_capacity = get_daily_capacity(makeup_date, counts)
 
         if any(
             item["remaining"] > 0
@@ -549,11 +573,12 @@ def create_booking(absence, makeup_date, makeup_time):
         return False
 
     today = date.today()
-    end_date = add_months(today, 2)
+    months = settings.get_booking_months()
+    end_date = add_months(today, months)
 
     if selected_date < today or selected_date > end_date:
 
-        print("只能預約今天起未來兩個月內的日期！")
+        print(f"只能預約今天起未來 {months} 個月內的日期！")
         return False
 
     # 新功能：補課日期必須晚於請假日期
@@ -568,7 +593,7 @@ def create_booking(absence, makeup_date, makeup_time):
     # 新功能：教師須先登記授課內容
     lesson = get_lesson_for_absence(target_absence)
 
-    if REQUIRE_LESSON_RECORD and lesson is None:
+    if settings.require_lesson_record() and lesson is None:
 
         print("教師尚未登記這堂課的授課內容，暫時不能預約補課！")
         return False
@@ -608,7 +633,8 @@ def create_booking(absence, makeup_date, makeup_time):
     # 建立預約資料
     booking_id = data_manager.next_id(
         "bookings.csv",
-        "booking_id"
+        "booking_id",
+        "B"
     )
 
     new_booking = {
@@ -695,7 +721,7 @@ def book_makeup():
 
     show_lesson_info(lesson)
 
-    if REQUIRE_LESSON_RECORD and lesson is None:
+    if settings.require_lesson_record() and lesson is None:
 
         print("請先請教師登記這堂課的授課內容，再預約補課。")
         return
@@ -886,7 +912,7 @@ def booking_menu(current_user=None):
         print("\n========== 補課預約管理 ==========")
 
         print("1. 替學生預約補課")
-        print("2. 查詢未來兩個月名額")
+        print("2. 查詢名額總表")
         print("3. 查詢指定日期名額")
         print("4. 查詢所有預約紀錄")
         print("5. 取消補課預約")
@@ -938,3 +964,4 @@ if __name__ == "__main__":
         "user_id": "ADMIN",
         "role": "admin"
     })
+

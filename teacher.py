@@ -1,3 +1,4 @@
+
 import data_manager
 
 from datetime import date, timedelta
@@ -119,13 +120,23 @@ def get_course_dates(course, days_back=56, days_ahead=90):
 # 五、選擇教師課程
 # ==========================================
 
-def choose_course(teacher_id):
+def choose_course(teacher_id, active_only=False):
 
-    courses = get_teacher_courses(teacher_id)
+    courses = [
+        course for course in get_teacher_courses(teacher_id)
+        if str(course.get("course_id", "")).strip()
+    ]
+
+    # 登記新授課內容時，只列出開課中的課程
+    if active_only:
+        courses = [
+            course for course in courses
+            if course.get("status", "active") == "active"
+        ]
 
     if not courses:
 
-        print("目前沒有分配給你的課程。")
+        print("目前沒有分配給你的課程。" if not active_only else "目前沒有開課中的課程。")
         return None
 
     print("\n========== 我的課程 ==========")
@@ -137,6 +148,7 @@ def choose_course(teacher_id):
             f"{get_course_label(course)} "
             f"| {course.get('weekday', '')} "
             f"| {course.get('start_time', '')}"
+            f"{'' if course.get('status', 'active') == 'active' else ' | 已停課'}"
         )
 
     print("0. 返回")
@@ -334,7 +346,7 @@ def link_absences(lesson):
 
 def register_lesson(teacher_id):
 
-    course = choose_course(teacher_id)
+    course = choose_course(teacher_id, active_only=True)
 
     if course is None:
         return
@@ -384,7 +396,8 @@ def register_lesson(teacher_id):
 
         lesson_id = data_manager.next_id(
             "lessons.csv",
-            "lesson_id"
+            "lesson_id",
+            "L"
         )
 
         lesson = {
@@ -756,3 +769,4 @@ if __name__ == "__main__":
         "user_id": teacher_id,
         "role": "teacher"
     })
+
